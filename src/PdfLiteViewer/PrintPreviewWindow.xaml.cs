@@ -1,12 +1,15 @@
+using System.Printing;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace PdfLiteViewer;
 
 /// <summary>
 /// The app's one print surface: live preview (same scale-to-fit math as the
-/// paginator), page-range selection, printer picker and copies — Print sends
+/// paginator), page and sheet layout options, printer picker and copies — Print sends
 /// the job directly, no second OS dialog. (The Win11 print dialog's built-in
 /// preview pane only serves the UWP print pipeline, so it can't be used here.)
 ///
@@ -18,9 +21,13 @@ public partial class PrintPreviewWindow : Window
 {
     private readonly PdfDoc _doc;
     private readonly int _currentDocPage;
-    private Size _paper = PrintJob.FallbackPaper;
+    private Size _media = PrintJob.FallbackPaper;
+    private PageOrientation? _printerOrientation;
+    private PageOrientation? _orientationOverride;
+    private bool _updatingOrientation = true;
+    private int _paperGeneration;
     private List<int> _pages = new();
-    private int _previewIndex;
+    private int _previewIndex;  // index in _pages of the first page on the displayed sheet
     private CancellationTokenSource _cts = new();
     private bool _printing;
     private int _showGeneration;
@@ -29,7 +36,7 @@ public partial class PrintPreviewWindow : Window
     /// Test seam: tools/HangProbe swaps in a render it can hold open, to prove an
     /// overtaken page can no longer land on screen. Null — and unused — in production.
     /// </summary>
-    internal Func<int, int, CancellationToken, Task<System.Windows.Media.Imaging.BitmapSource>>? RenderOverride;
+    internal Func<int, int, CancellationToken, Task<BitmapSource>>? RenderOverride;
 
     /// <summary>
     /// Test seam: tools/HangProbe holds a job open to prove the window commits to it
@@ -41,13 +48,14 @@ public partial class PrintPreviewWindow : Window
     public PrintPreviewWindow(PdfDoc doc, int currentDocPage)
     {
         InitializeComponent();
+        _updatingOrientation = false;
         Strings.ApplyFlowDirection(this);
         _doc = doc;
         _currentDocPage = currentDocPage;
         Title = string.Format(Strings.Get("PrintWindowTitleFormat"), System.IO.Path.GetFileName(doc.FilePath));
 
         PrintBtn.IsEnabled = false;         // until a printer is known
-        ApplyPaperSize(_paper);             // letter placeholder; the real size lands below
+        ApplyPaperSize(_media);             // letter placeholder until the printer is known
         RebuildPages();
         _ = LoadPrintersAsync();
     }
@@ -61,9 +69,11 @@ public partial class PrintPreviewWindow : Window
             PrinterBox.Items.Add(name);
 
         PrinterBox.SelectedItem = PickPrinter(names, defaultName);
-
-        UpdatePrintEnabled();
-        await UpdatePaperSizeAsync();
+        if (!IsLoaded)
+        {
+            UpdatePrintEnabled();
+            await UpdatePaperSizeAsync();
+        }
     }
 
     /// <summary>The default printer when the list has it, otherwise the first one (null for an empty list).</summary>
@@ -72,17 +82,37 @@ public partial class PrintPreviewWindow : Window
 
     private async Task UpdatePaperSizeAsync()
     {
+        int generation = ++_paperGeneration;
         if (PrinterBox.SelectedItem is not string name) return;
+        if (_orientationOverride is null) SetOrientationSelection(-1);
 
-        var paper = await Task.Run(() => PrintJob.PaperFor(name));
+        var (media, orientation) = await Task.Run(() => PrintJob.ReadPaper(name));
 
-        // A second printer change while this one was in flight owns the UI instead.
-        if (PrinterBox.SelectedItem as string != name) return;
+        if (generation != _paperGeneration) return;
 
-        _paper = paper;
-        ApplyPaperSize(paper);
+        _media = media ?? PrintJob.FallbackPaper;
+        _printerOrientation = orientation;
+        if (_orientationOverride is null)
+            SetOrientationSelection(PrintJob.IsLandscape(orientation) ? 1 : 0);
         await ShowPageAsync();
     }
+
+    private void SetOrientationSelection(int index)
+    {
+        _updatingOrientation = true;
+        OrientationBox.SelectedIndex = index;
+        _updatingOrientation = false;
+    }
+
+    private PageOrientation Orientation => (_orientationOverride ?? _printerOrientation) switch
+    {
+        PageOrientation.Landscape => PageOrientation.Landscape,
+        PageOrientation.ReverseLandscape => PageOrientation.ReverseLandscape,
+        PageOrientation.ReversePortrait => PageOrientation.ReversePortrait,
+        _ => PageOrientation.Portrait,
+    };
+
+    private int PagesPerSheet => PagesPerSheetBox.SelectedIndex == 1 ? 2 : 1;
 
     private void ApplyPaperSize(Size paper)
     {
@@ -147,61 +177,96 @@ public partial class PrintPreviewWindow : Window
         // asked for: the render lock is not FIFO, so an overtaken page can finish *after*
         // the page that replaced it and paint itself over the newer one.
         int generation = ++_showGeneration;
-
-        if (_pages.Count == 0)
-        {
-            PageLabel.Text = string.Format(Strings.Get("PageLabelFormat"), 0, 0);
-            return;
-        }
-
-        _previewIndex = Math.Clamp(_previewIndex, 0, _pages.Count - 1);
-        int pdfIndex = _pages[_previewIndex];
-        PageLabel.Text = string.Format(Strings.Get("PageLabelFormat"), _previewIndex + 1, _pages.Count);
-
-        // Read the checkbox now, not after the await: by then it may belong to a later request.
-        bool grayscale = BwCheck.IsChecked == true;
-
-        var (ptW, ptH) = _doc.GetDisplaySize(pdfIndex);
-        var rect = PdfPrintPaginator.PlacePage(ptW, ptH, _paper);
-        Canvas.SetLeft(PageImage, rect.X);
-        Canvas.SetTop(PageImage, rect.Y);
-        PageImage.Width = rect.Width;
-        PageImage.Height = rect.Height;
-
         _cts.Cancel();
         _cts.Dispose();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
+        var orientation = Orientation;
+        var paper = PrintJob.OrientPaper(_media, orientation);
+        bool landscape = PrintJob.IsLandscape(orientation);
+
+        if (_pages.Count == 0)
+        {
+            PageLabel.Text = string.Format(Strings.Get("PageLabelFormat"), 0, 0);
+            ApplyPaperSize(paper);
+            return;
+        }
+
+        int pagesPerSheet = PagesPerSheet;
+        int sheet = Math.Clamp(_previewIndex, 0, _pages.Count - 1) / pagesPerSheet;
+        _previewIndex = sheet * pagesPerSheet;
+        int firstPage = _pages[_previewIndex];
+        int? secondPage = pagesPerSheet == 2 && _previewIndex + 1 < _pages.Count ? _pages[_previewIndex + 1] : null;
+        PageLabel.Text = string.Format(Strings.Get("PageLabelFormat"), sheet + 1,
+            PdfPrintPaginator.CountSheets(_pages.Count, pagesPerSheet));
+
+        // Capture the settings for both slots before either render starts.
+        bool grayscale = BwCheck.IsChecked == true;
+        var render = RenderOverride ?? _doc.RenderPageAsync;
+
         try
         {
-            // ~1300px is plenty for an on-screen preview at any window size.
-            var render = RenderOverride ?? _doc.RenderPageAsync;
-            var bmp = await render(pdfIndex, 1300, ct);
+            var first = await RenderSlotAsync(firstPage, 0);
+            if (generation != _showGeneration) return;
+            (BitmapSource Bitmap, Rect Bounds)? second = secondPage is int nextPage
+                ? await RenderSlotAsync(nextPage, 1)
+                : null;
             if (generation != _showGeneration) return;
 
-            if (grayscale)
-            {
-                var gray = new System.Windows.Media.Imaging.FormatConvertedBitmap(
-                    bmp, System.Windows.Media.PixelFormats.Gray8, null, 0);
-                gray.Freeze();
-                PageImage.Source = gray;
-            }
+            ApplyPaperSize(paper);
+            SetPageImage(PageImage, first.Bitmap, first.Bounds);
+            if (second is { } next)
+                SetPageImage(SecondPageImage, next.Bitmap, next.Bounds);
             else
             {
-                PageImage.Source = bmp;
+                SecondPageImage.Source = null;
+                SecondPageImage.Visibility = Visibility.Collapsed;
             }
         }
         catch (OperationCanceledException) { }
         // A failed render must not fault the discarded task, and must not pass for a
         // successful one: leave the previous image up rather than blanking the sheet.
         catch (Exception ex) { App.LogError(ex); }
+
+        async Task<(BitmapSource Bitmap, Rect Bounds)> RenderSlotAsync(int pdfIndex, int slot)
+        {
+            var (ptW, ptH) = _doc.GetDisplaySize(pdfIndex);
+            var rect = PdfPrintPaginator.PlacePage(ptW, ptH, paper, pagesPerSheet, slot, landscape);
+            var bitmap = await render(pdfIndex, 1300, ct);
+            if (!grayscale) return (bitmap, rect);
+            var gray = new FormatConvertedBitmap(bitmap, PixelFormats.Gray8, null, 0);
+            gray.Freeze();
+            return (gray, rect);
+        }
+    }
+
+    private static void SetPageImage(Image image, BitmapSource bitmap, Rect rect)
+    {
+        Canvas.SetLeft(image, rect.X);
+        Canvas.SetTop(image, rect.Y);
+        image.Width = rect.Width;
+        image.Height = rect.Height;
+        image.Source = bitmap;
+        image.Visibility = Visibility.Visible;
     }
 
     /// <summary>The one way the preview moves: buttons and keys both come through here.</summary>
     internal Task StepPreviewAsync(int delta)
     {
-        _previewIndex += delta;
+        _previewIndex += delta * PagesPerSheet;
         return ShowPageAsync();     // clamps the index itself
+    }
+
+    private void Orientation_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingOrientation || OrientationBox.SelectedIndex < 0) return;
+        _orientationOverride = OrientationBox.SelectedIndex == 1 ? PageOrientation.Landscape : PageOrientation.Portrait;
+        if (IsLoaded) _ = ShowPageAsync();
+    }
+
+    private void PagesPerSheet_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded) _ = ShowPageAsync();
     }
 
     private void Bw_Toggled(object sender, RoutedEventArgs e)
@@ -229,6 +294,7 @@ public partial class PrintPreviewWindow : Window
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
         if (e.OriginalSource is TextBox && e.Key is Key.Left or Key.Right) return;
+        if (e.OriginalSource is ComboBox or ComboBoxItem && e.Key is Key.Left or Key.Right or Key.PageUp or Key.PageDown or Key.Enter) return;
 
         switch (e.Key)
         {
@@ -256,6 +322,8 @@ public partial class PrintPreviewWindow : Window
         int copies = int.TryParse(CopiesBox.Text, out int c) ? Math.Clamp(c, 1, 99) : 1;
         bool grayscale = BwCheck.IsChecked == true;
         bool draft = DraftCheck.IsChecked == true;
+        var orientation = _orientationOverride;
+        int pagesPerSheet = PagesPerSheet;
         var jobName = System.IO.Path.GetFileName(_doc.FilePath);
 
         SetPrintingState(true);
@@ -265,7 +333,8 @@ public partial class PrintPreviewWindow : Window
             // No cancellation token: once Print is clicked the job is committed, and it
             // outlives this window on its own foreground thread (see PrintJob.RunOnStaThread).
             await (PrintOverride?.Invoke()
-                   ?? PrintJob.RunAsync(_doc, pages, queueName, copies, grayscale, draft, jobName));
+                   ?? PrintJob.RunAsync(_doc, pages, queueName, copies, grayscale, draft, jobName,
+                       orientation: orientation, pagesPerSheet: pagesPerSheet));
             if (IsLoaded) Close();
         }
         catch (Exception ex)
@@ -291,6 +360,8 @@ public partial class PrintPreviewWindow : Window
         CancelBtn.IsEnabled = !printing;
         PrinterBox.IsEnabled = !printing;
         RangeMode.IsEnabled = !printing;
+        OrientationBox.IsEnabled = !printing;
+        PagesPerSheetBox.IsEnabled = !printing;
         RangeBox.IsEnabled = !printing;
         CopiesBox.IsEnabled = !printing;
         BwCheck.IsEnabled = !printing;
@@ -308,6 +379,10 @@ public partial class PrintPreviewWindow : Window
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        _paperGeneration++;
+        _showGeneration++;
+        _cts.Cancel();
+        _cts.Dispose();
         if (_printing) Mouse.OverrideCursor = null;
         base.OnClosed(e);
     }

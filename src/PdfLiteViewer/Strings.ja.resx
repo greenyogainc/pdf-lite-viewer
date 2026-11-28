@@ -60,6 +60,10 @@
   <data name="RangeBoxTooltip" xml:space="preserve"><value>例: 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>プリンター：</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>部数：</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>印刷の向き：</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>縦</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>横</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>1枚あたりのページ数：</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>白黒</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>白黒で印刷 (グレースケール)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>下書き</value></data>

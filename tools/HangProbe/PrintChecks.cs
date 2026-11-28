@@ -1,6 +1,8 @@
 using System.IO;
 using System.Printing;
+using System.Reflection;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -43,12 +45,16 @@ internal static class PrintChecks
             await Step("print: keys step, Enter and Ctrl+P print, Escape closes, and a job in flight keeps the window", name => KeysAsync(doc, name));
             await Step("print: Print and Cancel buttons", name => ButtonsAsync(doc, name));
             await Step("print: a second job, an empty range and no printer are refused", name => GuardsAsync(doc, name));
-            await Step("print: copies, colour and quality reach the job as the window shows them", name => SnapshotAsync(doc, name));
+            await Step("print: the job uses selected settings and the current printer's orientation", name => SnapshotAsync(doc, name));
+            await Step("print: the chosen layout reaches the spooler", name => LayoutJobAsync(folder, name));
             await Step("print: a finished job closes a loaded window and leaves one never shown alone", name => SuccessAsync(doc, name));
             await Step("print: a failing job is reported and the controls come back", name => FailureAsync(doc, name));
             await Step("print: closing during a job hands the cursor back and leaves a later cursor alone", name => CursorAsync(doc, name));
             await Step("print: a render that is cancelled is ignored and one that fails keeps the page", name => RenderFailuresAsync(doc, name));
             await Step("print: paper size follows the last printer chosen", name => PaperSizeAsync(doc, name));
+            checks.Add(CheckKit.Run("print: two-up landscape is side by side even on square paper", SquareLandscape));
+            await Step("print: orientation and pages per sheet work together with a custom range", name => LayoutPreviewAsync(doc, name));
+            await Step("print: an overtaken two-page render cannot overwrite the next sheet", name => LayoutPreviewRaceAsync(doc, name));
             await Step("print: settings changed before the window loaded do nothing yet", name => BeforeLoadAsync(doc, name));
             await Step("print: printer discovery that returns after the window closed is dropped", name => DiscoveryAsync(doc, name));
         }
@@ -215,7 +221,9 @@ internal static class PrintChecks
             h.Held = new TaskCompletionSource();
             if (!Press(h, Key.Enter)) wrong.Add("Enter was not handled");
             if (h.Jobs != 1) wrong.Add($"Enter started {h.Jobs} job(s)");
-            if (h.Window.CancelBtn.IsEnabled || h.Window.PrinterBox.IsEnabled) wrong.Add("the settings stayed live while the job ran");
+            if (h.Window.CancelBtn.IsEnabled || h.Window.PrinterBox.IsEnabled ||
+                h.Window.OrientationBox.IsEnabled || h.Window.PagesPerSheetBox.IsEnabled)
+                wrong.Add("the settings stayed live while the job ran");
             if (Press(h, Key.Escape) || h.Closed) wrong.Add("Escape closed the window or was handled while a job was running");
             if (!Press(h, Key.Right) || h.Window.PageLabel.Text != "2 / 4") wrong.Add("the preview stopped responding while the job ran");
             h.Held.SetResult();
@@ -345,15 +353,18 @@ internal static class PrintChecks
     // ---------- what reaches the job ----------
 
     /// <summary>
-    /// The window snapshots copies, colour and quality when Print is pressed. The job runs for
-    /// real up to the spooler call against "Microsoft Print to PDF"; the call itself is a
-    /// recorder, so nothing is sent.
+    /// The window snapshots copies, colour and quality when Print is pressed. An unanswered
+    /// orientation lookup must not pass the previous printer's settings to the spooler.
+    /// A recorder stands in for the final submission to "Microsoft Print to PDF".
     /// </summary>
     private static async Task<Check> SnapshotAsync(PdfDoc doc, string name)
     {
         if (!PdfQueueExists()) return Skipped(name, $"no '{PdfQueue}' queue on this machine");
         if (!GuardInPlace()) return new Check(name, false, "the print guard is not in place, so no job was started");
 
+        var (_, queueOrientation) = await Task.Run(() => PrintJob.ReadPaper(PdfQueue));
+        var previousOrientation = PrintJob.IsLandscape(queueOrientation) ? PageOrientation.Portrait : PageOrientation.Landscape;
+        var previewOrientation = typeof(PrintPreviewWindow).GetField("_printerOrientation", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var cases = new (string Copies, bool Gray, bool Draft, int Expected)[]
         {
             ("1", false, false, 1), ("7", true, false, 7), ("abc", false, true, 1), ("", false, false, 1),
@@ -362,11 +373,13 @@ internal static class PrintChecks
         };
         var wrong = new List<string>();
         var guard = PrintJob.Submit;
-        var seen = new List<(int? Copies, OutputColor? Color, OutputQuality? Quality, int Pages, string Queue, string? Job)>();
+        var seen = new List<(int? Copies, OutputColor? Color, OutputQuality? Quality, PageOrientation? Orientation,
+            int Pages, string Queue, string? Job)>();
         try
         {
             PrintJob.Submit = (queue, paginator, ticket) =>
-                seen.Add((ticket.CopyCount, ticket.OutputColor, ticket.OutputQuality, paginator.PageCount, queue.FullName, queue.CurrentJobSettings.Description));
+                seen.Add((ticket.CopyCount, ticket.OutputColor, ticket.OutputQuality, ticket.PageOrientation,
+                    paginator.PageCount, queue.FullName, queue.CurrentJobSettings.Description));
             foreach (var (copies, gray, draft, expected) in cases)
             {
                 var window = new PrintPreviewWindow(doc, 0) { ShowInTaskbar = false };
@@ -374,6 +387,9 @@ internal static class PrintChecks
                 {
                     window.PrinterBox.Items.Add(PdfQueue);
                     window.PrinterBox.SelectedItem = PdfQueue;
+                    // Leave the previous printer's orientation in the preview while the
+                    // newly selected queue still has no paper lookup result.
+                    previewOrientation.SetValue(window, previousOrientation);
                     window.CopiesBox.Text = copies;
                     window.BwCheck.IsChecked = gray;
                     window.DraftCheck.IsChecked = draft;
@@ -385,6 +401,7 @@ internal static class PrintChecks
                     if (job.Copies != expected) wrong.Add($"{label}: {job.Copies} copies reached the job, expected {expected}");
                     if ((job.Color == OutputColor.Grayscale) != gray) wrong.Add($"{label}: colour {job.Color?.ToString() ?? "unset"}");
                     if ((job.Quality == OutputQuality.Draft) != draft) wrong.Add($"{label}: quality {job.Quality?.ToString() ?? "unset"}");
+                    if (job.Orientation != queueOrientation) wrong.Add($"{label}: orientation {job.Orientation}, expected {queueOrientation} from the selected queue");
                     if (job.Pages != 4 || job.Queue != PdfQueue || job.Job != "plain4.pdf") wrong.Add($"{label}: {job.Pages} page(s) to '{job.Queue}' named '{job.Job}'");
                 }
                 finally
@@ -399,6 +416,82 @@ internal static class PrintChecks
         }
         if (!GuardInPlace()) wrong.Add("THE PRINT GUARD WAS NOT RESTORED");
         return CheckKit.Tally(name, cases.Length, wrong, "recorded only: nothing was sent to a queue");
+    }
+
+    private static async Task<Check> LayoutJobAsync(string folder, string name)
+    {
+        if (!PdfQueueExists()) return Skipped(name, $"no '{PdfQueue}' queue on this machine");
+        if (!GuardInPlace()) return new Check(name, false, "the print guard is not in place, so no job was started");
+
+        var path = Path.Combine(folder, "mixed-layout.pdf");
+        WriteMixedSizePdf(path, (612, 792), (600, 600), (792, 612), (400, 1000));
+        var doc = new PdfDoc(path);
+        double[] selectedAspectRatios = [612.0 / 792, 792.0 / 612, 0.4];
+        var wrong = new List<string>();
+        var guard = PrintJob.Submit;
+        try
+        {
+            foreach (bool landscape in new[] { false, true })
+                foreach (bool twoUp in new[] { false, true })
+                {
+                    var h = await ShownAsync(doc);
+                    var w = h.Window;
+                    try
+                    {
+                        int submits = 0;
+                        int expectedSheets = twoUp ? 2 : 3;
+                        w.PrinterBox.Items.Add(PdfQueue);
+                        w.PrinterBox.SelectedItem = PdfQueue;
+                        w.OrientationBox.SelectedIndex = landscape ? 0 : 1;
+                        w.OrientationBox.SelectedIndex = landscape ? 1 : 0;
+                        w.PagesPerSheetBox.SelectedIndex = twoUp ? 1 : 0;
+                        w.RangeMode.SelectedIndex = 2;
+                        w.RangeBox.Text = "1, 3-4";
+                        w.PrintOverride = null;
+                        string label = $"{(landscape ? "landscape" : "portrait")}, {(twoUp ? 2 : 1)} per sheet";
+
+                        PrintJob.Submit = (queue, paginator, ticket) =>
+                        {
+                            submits++;
+                            var orientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
+                            if (queue.FullName != PdfQueue || ticket.PageOrientation != orientation || ticket.PagesPerSheet != 1)
+                                wrong.Add($"{label}: queue '{queue.FullName}', orientation {ticket.PageOrientation}, driver pages per sheet {ticket.PagesPerSheet}");
+                            if (paginator.PageCount != expectedSheets)
+                                wrong.Add($"{label}: {paginator.PageCount} sheets, expected {expectedSheets}");
+                            var missing = System.Windows.Documents.DocumentPage.Missing;
+                            if (paginator.GetPage(-1) != missing || paginator.GetPage(paginator.PageCount) != missing)
+                                wrong.Add($"{label}: the paginator returned a sheet outside the selected range");
+                            for (int i = 0; i < paginator.PageCount; i++)
+                            {
+                                using var sheet = paginator.GetPage(i);
+                                var drawing = (DrawingVisual)sheet.Visual;
+                                var pages = drawing.Drawing.Children.OfType<ImageDrawing>().Select(image => image.Rect).ToArray();
+                                int expectedPages = twoUp && i == 0 ? 2 : 1;
+                                if (pages.Length != expectedPages || !LayoutFits(sheet.Size, pages, landscape, twoUp))
+                                    wrong.Add($"{label}: sheet {i + 1} ({sheet.Size}) has {pages.Length} page(s) at {string.Join(", ", pages)}");
+                                int first = i * (twoUp ? 2 : 1);
+                                var expectedRatios = selectedAspectRatios.Skip(first).Take(expectedPages);
+                                if (pages.Length != expectedPages || pages.Zip(expectedRatios).Any(pair =>
+                                        Math.Abs(pair.First.Width / pair.First.Height - pair.Second) > 0.01))
+                                    wrong.Add($"{label}: sheet {i + 1} has the wrong PDF pages");
+                            }
+                        };
+
+                        await w.PrintAsync().WaitAsync(TimeSpan.FromSeconds(60));
+                        if (submits != 1) wrong.Add($"{label}: recorded {submits} submissions");
+                    }
+                    finally
+                    {
+                        CloseQuietly(w);
+                    }
+                }
+        }
+        finally
+        {
+            PrintJob.Submit = guard;
+        }
+        if (!GuardInPlace()) wrong.Add("THE PRINT GUARD WAS NOT RESTORED");
+        return CheckKit.Tally(name, 4, wrong, "recorded only: nothing was sent to a queue");
     }
 
     // ---------- outcomes ----------
@@ -444,7 +537,9 @@ internal static class PrintChecks
         void ControlsBack(Harness h, string label)
         {
             var w = h.Window;
-            if (!(w.CancelBtn.IsEnabled && w.PrinterBox.IsEnabled && w.RangeMode.IsEnabled && w.CopiesBox.IsEnabled && w.BwCheck.IsEnabled && w.DraftCheck.IsEnabled && w.PrintBtn.IsEnabled))
+            if (!(w.CancelBtn.IsEnabled && w.PrinterBox.IsEnabled && w.RangeMode.IsEnabled &&
+                  w.CopiesBox.IsEnabled && w.BwCheck.IsEnabled && w.DraftCheck.IsEnabled &&
+                  w.OrientationBox.IsEnabled && w.PagesPerSheetBox.IsEnabled && w.PrintBtn.IsEnabled))
                 wrong.Add($"{label}: the controls did not come back");
             if (Mouse.OverrideCursor is not null) wrong.Add($"{label}: the wait cursor stayed");
             if (h.Closed) wrong.Add($"{label}: the window closed over its own error");
@@ -584,6 +679,129 @@ internal static class PrintChecks
             CloseQuietly(h.Window);
         }
         return CheckKit.Tally(name, 3, wrong);
+    }
+
+    private static Check SquareLandscape()
+    {
+        const string name = "print: two-up landscape is side by side even on square paper";
+        var paper = new Size(100, 100);
+        var first = PdfPrintPaginator.PlacePage(72, 72, paper, 2, 0, true);
+        var second = PdfPrintPaginator.PlacePage(72, 72, paper, 2, 1, true);
+        bool sideBySide = first == new Rect(0, 25, 50, 50) && second == new Rect(50, 25, 50, 50);
+        return new Check(name, sideBySide, $"two PDF pages at {first} and {second}");
+    }
+
+    private static async Task<Check> LayoutPreviewAsync(PdfDoc doc, string name)
+    {
+        var h = await ShownAsync(doc);
+        var w = h.Window;
+        var wrong = new List<string>();
+        try
+        {
+            var pendingPrinter = FakeQueue();
+            w.PrinterBox.Items.Add(pendingPrinter);
+            w.PrinterBox.SelectedItem = pendingPrinter;
+            if (w.OrientationBox.SelectedIndex != -1 || !w.OrientationBox.IsEnabled)
+                wrong.Add("orientation was filled or disabled while the selected printer's paper was still loading");
+            w.OrientationBox.SelectedIndex = 0;
+            int renders = h.Renders;
+            if (!await Poll.UntilAsync(() => h.Renders > renders, Patience) || w.OrientationBox.SelectedIndex != 0)
+                wrong.Add("Portrait selected during printer lookup was lost");
+
+            var bitmaps = Enumerable.Range(0, doc.PageCount).Select(_ => Frozen()).ToArray();
+            w.RenderOverride = (page, _, _) => Task.FromResult(bitmaps[page]);
+            w.RangeMode.SelectedIndex = 2;
+            w.RangeBox.Text = "4, 1, 3";
+
+            foreach (bool landscape in new[] { false, true })
+                foreach (bool twoUp in new[] { false, true })
+                {
+                    await w.StepPreviewAsync(-3);
+                    w.OrientationBox.SelectedIndex = landscape ? 1 : 0;
+                    w.PagesPerSheetBox.SelectedIndex = twoUp ? 1 : 0;
+                    await Pump(w);
+                    string label = $"{(landscape ? "landscape" : "portrait")}, {(twoUp ? 2 : 1)} per sheet";
+                    int lastSheet = twoUp ? 2 : 3;
+                    var paper = new Size(w.Paper.Width, w.Paper.Height);
+                    var pages = twoUp ? new[] { ImageRect(w.PageImage), ImageRect(w.SecondPageImage) } : new[] { ImageRect(w.PageImage) };
+                    if (!LayoutFits(paper, pages, landscape, twoUp))
+                        wrong.Add($"{label}: preview paper {paper} and page positions {string.Join(", ", pages)}");
+                    if (w.PageLabel.Text != $"1 / {lastSheet}" || w.PageImage.Source != bitmaps[0] ||
+                        w.SecondPageImage.Source != (twoUp ? bitmaps[2] : null))
+                        wrong.Add($"{label}: the first sheet did not show selected pages in order, label '{w.PageLabel.Text}'");
+
+                    for (int i = 1; i < lastSheet; i++)
+                        if (!Press(h, Key.PageDown)) wrong.Add($"{label}: Page Down was ignored");
+                    if (w.PageLabel.Text != $"{lastSheet} / {lastSheet}" || w.PageImage.Source != bitmaps[3] || w.SecondPageImage.Source is not null ||
+                        !LayoutFits(paper, new[] { ImageRect(w.PageImage) }, landscape, twoUp))
+                        wrong.Add($"{label}: the last sheet did not show the remaining page alone, label '{w.PageLabel.Text}'");
+                }
+        }
+        finally
+        {
+            CloseQuietly(w);
+        }
+        return CheckKit.Tally(name, 5, wrong);
+    }
+
+    private static Rect ImageRect(Image image) => new(Canvas.GetLeft(image), Canvas.GetTop(image), image.Width, image.Height);
+
+    private static async Task<Check> LayoutPreviewRaceAsync(PdfDoc doc, string name)
+    {
+        var h = await ShownAsync(doc);
+        var w = h.Window;
+        var oldSecondPage = new TaskCompletionSource<BitmapSource>();
+        try
+        {
+            w.RangeMode.SelectedIndex = 2;
+            w.RangeBox.Text = "1-3";
+            w.PagesPerSheetBox.SelectedIndex = 1;
+            var original = w.PageImage.Source;
+            var firstPage = Frozen();
+            var thirdPage = Frozen();
+            w.RenderOverride = (page, _, _) => page switch
+            {
+                0 => Task.FromResult(firstPage),
+                1 => oldSecondPage.Task,
+                _ => Task.FromResult(thirdPage),
+            };
+
+            var overtaken = w.ShowPageAsync();
+            bool atomic = w.PageImage.Source == original && !overtaken.IsCompleted;
+            await w.StepPreviewAsync(1);
+            oldSecondPage.SetResult(Frozen());
+            await overtaken;
+            bool latest = w.PageLabel.Text == "2 / 2" && w.PageImage.Source == thirdPage &&
+                          w.SecondPageImage.Source is null && w.SecondPageImage.Visibility == Visibility.Collapsed;
+            return new Check(name, atomic && latest,
+                $"held second image kept the previous sheet={atomic}, final sheet retained after the stale render finished={latest}");
+        }
+        finally
+        {
+            oldSecondPage.TrySetCanceled();
+            CloseQuietly(w);
+        }
+    }
+
+    private static bool LayoutFits(Size sheet, IReadOnlyList<Rect> pages, bool landscape, bool twoUp)
+    {
+        if (landscape ? sheet.Width <= sheet.Height : sheet.Height <= sheet.Width) return false;
+
+        double slotWidth = twoUp && landscape ? sheet.Width / 2 : sheet.Width;
+        double slotHeight = twoUp && !landscape ? sheet.Height / 2 : sheet.Height;
+        const double tolerance = 0.01;
+        for (int i = 0; i < pages.Count; i++)
+        {
+            var page = pages[i];
+            double x = landscape ? i * slotWidth : 0;
+            double y = landscape ? 0 : i * slotHeight;
+            if (!(page.Width > 0 && page.Height > 0 &&
+                page.Width <= slotWidth + tolerance && page.Height <= slotHeight + tolerance &&
+                Math.Abs(page.Left + page.Width / 2 - (x + slotWidth / 2)) <= tolerance &&
+                Math.Abs(page.Top + page.Height / 2 - (y + slotHeight / 2)) <= tolerance))
+                return false;
+        }
+        return true;
     }
 
     // ---------- before the window loads ----------

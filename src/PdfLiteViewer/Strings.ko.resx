@@ -60,6 +60,10 @@
   <data name="RangeBoxTooltip" xml:space="preserve"><value>예: 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>프린터：</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>매수：</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>방향：</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>세로</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>가로</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>용지 한 장당 페이지 수：</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>흑백</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>흑백으로 인쇄 (그레이스케일)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>초안</value></data>

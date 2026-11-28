@@ -60,6 +60,10 @@
   <data name="RangeBoxTooltip" xml:space="preserve"><value>например 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>Принтер:</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>Копии:</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>Ориентация:</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>Книжная</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>Альбомная</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>Страниц на листе:</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>Ч/Б</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>Печать в чёрно-белом режиме (оттенки серого)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>Черновик</value></data>

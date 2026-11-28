@@ -60,6 +60,10 @@ Détails consignés dans :
   <data name="RangeBoxTooltip" xml:space="preserve"><value>ex. 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>Imprimante :</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>Copies :</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>Orientation :</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>Portrait</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>Paysage</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>Pages par feuille :</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>N&amp;B</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>Imprimer en noir et blanc (niveaux de gris)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>Brouillon</value></data>

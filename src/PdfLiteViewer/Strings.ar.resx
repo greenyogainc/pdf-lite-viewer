@@ -60,6 +60,10 @@
   <data name="RangeBoxTooltip" xml:space="preserve"><value>مثال: 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>الطابعة:</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>النسخ:</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>الاتجاه:</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>عمودي</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>أفقي</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>الصفحات لكل ورقة:</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>أبيض وأسود</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>الطباعة بالأبيض والأسود (تدرج رمادي)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>مسودة</value></data>

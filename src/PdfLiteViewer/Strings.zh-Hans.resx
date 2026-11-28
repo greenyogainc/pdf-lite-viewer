@@ -60,6 +60,10 @@
   <data name="RangeBoxTooltip" xml:space="preserve"><value>例如 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>打印机：</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>份数：</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>方向：</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>纵向</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>横向</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>每张纸的页数：</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>黑白</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>以黑白方式打印 (灰度)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>草稿</value></data>

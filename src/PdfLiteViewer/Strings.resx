@@ -60,6 +60,10 @@ Details logged to:
   <data name="RangeBoxTooltip" xml:space="preserve"><value>e.g. 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>Printer:</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>Copies:</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>Orientation:</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>Portrait</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>Landscape</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>Pages per sheet:</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>B&amp;W</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>Print in black and white (grayscale)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>Draft</value></data>

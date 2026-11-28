@@ -18,8 +18,9 @@ displays them well, and that's it.
   show a simple empty state.
 - Zoom (`Ctrl` `+`/`−`/`0`, `Ctrl`+wheel), fit-to-view, **rotate** (`Ctrl+R` or toolbar), page navigation, go-to-page
 - Open via dialog (`Ctrl+O`), drag & drop, or double-click a `.pdf` (file association)
-- Print (`Ctrl+P`) through a built-in preview: printer picker, page ranges, copies,
-  black & white and draft modes — the job is sent directly, no second OS dialog
+- Print (`Ctrl+P`) through a built-in preview with a printer picker, page ranges,
+  portrait or landscape orientation, 1 or 2 pages per sheet, copies, black & white,
+  and draft modes. The preview sends the job directly to the printer.
 - **About & support** (`F1`) — version and license info, plus a built-in native support
   form (see *Privacy & network use* below)
 - That's the whole feature list, by design.
@@ -52,6 +53,8 @@ About links open your default browser when selected.
 
 ## What's new
 
+- **1.0.20** (2026-11-27) - Print in portrait or landscape with one or two PDF
+  pages per sheet. The preview shows the selected layout before you print.
 - **1.0.19** (2026-11-02) - Pages now re-render at the new scale when a window moves between monitors with different scaling. 1.0.16 added this re-render, but it never ran because the app did not declare per-monitor DPI awareness, so Windows stretched the window instead. This has not yet been tested on physically mixed monitors. Pressing Enter in the page box with anything other than a page number restores the current page. A print preview that fails to open no longer keeps the app running after the main window closes.
 
 - **1.0.18** (2026-10-23) - Contact support now uses a native Windows form with clear privacy details, draft-preserving retries and a delivery reference. Support sends directly through the dedicated app-support API; the embedded support browser and its runtime dependency have been removed.
@@ -118,9 +121,9 @@ centred, scrollbar spanning the document, go-to-page landing on the right page, 
 actually rendering — and writes a PNG of each view mode to `%TEMP%\hangprobe-*.png`.
 
 It needs an interactive desktop session, since it really shows windows and takes the
-foreground, so don't type during a run. No HangProbe run reaches a physical printer:
-print submission is blocked at startup, except that `--real-print-to-pdf` sends one job
-to `Microsoft Print to PDF`. Native dialogs the viewer opens are answered automatically.
+foreground, so don't type during a run. The `--real-print-to-pdf` probe sends jobs to
+`Microsoft Print to PDF`. All other probes block print submission at startup.
+Native dialogs the viewer opens are answered automatically.
 
 [docs/coverage.md](docs/coverage.md) has the coverage figures, including which paths are
 only reached by injecting a state and what has not been verified.

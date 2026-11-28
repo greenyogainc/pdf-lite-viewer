@@ -68,15 +68,23 @@ internal static class PrintJob
     /// <summary>Paper size for a queue, in device-independent pixels. Call from a worker thread.</summary>
     public static Size PaperFor(string queueName)
     {
+        var (media, orientation) = ReadPaper(queueName);
+        return media is { } size ? OrientPaper(size, orientation) : FallbackPaper;
+    }
+
+    internal static (Size? Media, PageOrientation? Orientation) ReadPaper(string queueName)
+    {
         try
         {
             using var server = NewServer();
             using var queue = ResolveQueue(server, queueName);
-            return queue is null ? FallbackPaper : PaperFor(queue.UserPrintTicket);
+            if (queue is null) return (null, null);
+            var ticket = TicketFor(queue);
+            return (ReadMedia(ticket), ticket.PageOrientation);
         }
         catch
         {
-            return FallbackPaper;
+            return (null, null);
         }
     }
 
@@ -84,15 +92,22 @@ internal static class PrintJob
     /// Media size in DIPs, matching what <c>PrintDialog.PrintableArea*</c> reports, so the
     /// preview and the printed sheet place the page image identically.
     /// </summary>
-    internal static Size PaperFor(PrintTicket? ticket)
-    {
-        if (ticket?.PageMediaSize is not { Width: double w, Height: double h } || w < 50 || h < 50)
-            return FallbackPaper;
+    internal static Size PaperFor(PrintTicket? ticket) =>
+        ReadMedia(ticket) is { } media ? OrientPaper(media, ticket?.PageOrientation) : FallbackPaper;
 
-        return ticket.PageOrientation is PageOrientation.Landscape or PageOrientation.ReverseLandscape
-            ? new Size(h, w)
-            : new Size(w, h);
+    private static Size? ReadMedia(PrintTicket? ticket)
+    {
+        if (ticket?.PageMediaSize is not { Width: double w, Height: double h }
+            || !double.IsFinite(w) || !double.IsFinite(h) || w < 50 || h < 50)
+            return null;
+        return new Size(w, h);
     }
+
+    internal static bool IsLandscape(PageOrientation? orientation) =>
+        orientation is PageOrientation.Landscape or PageOrientation.ReverseLandscape;
+
+    internal static Size OrientPaper(Size media, PageOrientation? orientation) =>
+        IsLandscape(orientation) ? new Size(media.Height, media.Width) : media;
 
     /// <summary>
     /// Sends the job. The returned task completes when the spooler has the whole document,
@@ -102,7 +117,7 @@ internal static class PrintJob
     /// </summary>
     public static Task RunAsync(PdfDoc doc, IReadOnlyList<int> pages, string queueName,
         int copies, bool grayscale, bool draft, string jobName,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, PageOrientation? orientation = null, int? pagesPerSheet = null)
     {
         // Snapshot on the calling (UI) thread: the preview can be closed and the view rotated
         // while the job is still producing pages on its own thread, and every sheet must
@@ -114,14 +129,21 @@ internal static class PrintJob
             using var queue = ResolveQueue(server, queueName)
                 ?? throw new InvalidOperationException($"Printer '{queueName}' is unavailable.");
 
-            var ticket = FirstTicket(() => queue.UserPrintTicket, () => queue.DefaultPrintTicket);
+            var ticket = TicketFor(queue);
             ticket.CopyCount = copies;
             if (grayscale) ticket.OutputColor = OutputColor.Grayscale;
             if (draft) ticket.OutputQuality = OutputQuality.Draft;
+            if (orientation is { } selectedOrientation) ticket.PageOrientation = selectedOrientation;
+            // Each paginator page already represents a printed side. Avoid applying n-up twice.
+            if (pagesPerSheet.HasValue) ticket.PagesPerSheet = 1;
 
             queue.CurrentJobSettings.Description = jobName;
 
-            Submit(queue, new PdfPrintPaginator(doc, pages, PaperFor(ticket), rotation)
+            var paper = orientation.HasValue || pagesPerSheet.HasValue
+                ? OrientPaper(ReadMedia(ticket) ?? FallbackPaper, ticket.PageOrientation)
+                : PaperFor(ticket);
+            Submit(queue, new PdfPrintPaginator(doc, pages, paper, rotation, pagesPerSheet ?? 1,
+                IsLandscape(ticket.PageOrientation))
             {
                 CancellationToken = cancellationToken
             }, ticket);
@@ -182,6 +204,9 @@ internal static class PrintJob
     /// <summary>The queue's user ticket, else its default one, else a blank one.</summary>
     internal static PrintTicket FirstTicket(Func<PrintTicket?> user, Func<PrintTicket?> queueDefault) =>
         user() ?? queueDefault() ?? new PrintTicket();
+
+    private static PrintTicket TicketFor(PrintQueue queue) =>
+        FirstTicket(() => queue.UserPrintTicket, () => queue.DefaultPrintTicket);
 
     /// <summary>
     /// XPS serialization needs an STA thread, and every visual it serializes must belong to

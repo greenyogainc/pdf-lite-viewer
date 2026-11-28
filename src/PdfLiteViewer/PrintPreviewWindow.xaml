@@ -95,6 +95,26 @@
                 </StackPanel>
             </DockPanel>
         </Border>
+        <Border DockPanel.Dock="Top" Background="#FF2B2B2B">
+            <StackPanel Orientation="Horizontal" Margin="8,0,8,5">
+                <TextBlock Text="{local:Loc PrintOrientationLabel}" Foreground="{StaticResource BarFg}"
+                           VerticalAlignment="Center" Margin="4,0" FontSize="13"/>
+                <ComboBox x:Name="OrientationBox" MinWidth="90" FontSize="13"
+                          VerticalContentAlignment="Center" SelectionChanged="Orientation_Changed"
+                          AutomationProperties.Name="{local:Loc PrintOrientationLabel}">
+                    <ComboBoxItem Content="{local:Loc PrintPortrait}"/>
+                    <ComboBoxItem Content="{local:Loc PrintLandscape}"/>
+                </ComboBox>
+                <TextBlock Text="{local:Loc PagesPerSheetLabel}" Foreground="{StaticResource BarFg}"
+                           VerticalAlignment="Center" Margin="12,0,4,0" FontSize="13"/>
+                <ComboBox x:Name="PagesPerSheetBox" SelectedIndex="0" MinWidth="50" FontSize="13"
+                          VerticalContentAlignment="Center" SelectionChanged="PagesPerSheet_Changed"
+                          AutomationProperties.Name="{local:Loc PagesPerSheetLabel}">
+                    <ComboBoxItem Content="1"/>
+                    <ComboBoxItem Content="2"/>
+                </ComboBox>
+            </StackPanel>
+        </Border>
 
         <!-- NoMirror: the printed page preview must never mirror. -->
         <Grid Margin="20" Style="{StaticResource NoMirror}">
@@ -105,6 +125,8 @@
                     </Border.Effect>
                     <Canvas x:Name="PaperCanvas">
                         <Image x:Name="PageImage" Stretch="Fill"
+                               RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <Image x:Name="SecondPageImage" Stretch="Fill" Visibility="Collapsed"
                                RenderOptions.BitmapScalingMode="HighQuality"/>
                     </Canvas>
                 </Border>

@@ -60,6 +60,10 @@ Details protokolliert unter:
   <data name="RangeBoxTooltip" xml:space="preserve"><value>z. B. 1-5, 8, 11-13</value></data>
   <data name="PrinterLabel" xml:space="preserve"><value>Drucker:</value></data>
   <data name="CopiesLabel" xml:space="preserve"><value>Exemplare:</value></data>
+  <data name="PrintOrientationLabel" xml:space="preserve"><value>Ausrichtung:</value></data>
+  <data name="PrintPortrait" xml:space="preserve"><value>Hochformat</value></data>
+  <data name="PrintLandscape" xml:space="preserve"><value>Querformat</value></data>
+  <data name="PagesPerSheetLabel" xml:space="preserve"><value>Seiten pro Blatt:</value></data>
   <data name="BwCheckbox" xml:space="preserve"><value>S&amp;W</value></data>
   <data name="BwCheckboxTooltip" xml:space="preserve"><value>In Schwarzweiß drucken (Graustufen)</value></data>
   <data name="DraftCheckbox" xml:space="preserve"><value>Entwurf</value></data>
