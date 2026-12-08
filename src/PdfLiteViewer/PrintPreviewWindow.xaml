@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PdfLiteViewer"
         Title="{local:Loc AppTitle}"
-        Width="1120" Height="880" MinWidth="1120"
+        Width="1280" Height="880" MinWidth="1120"
         Background="#FF404040"
         WindowStartupLocation="CenterOwner"
         KeyDown="Window_KeyDown">
@@ -39,8 +39,11 @@
     </Window.Resources>
 
     <DockPanel>
-        <Border DockPanel.Dock="Top" Background="#FF2B2B2B">
-            <DockPanel Margin="8,5" LastChildFill="False">
+        <ScrollViewer x:Name="ToolbarScroll" DockPanel.Dock="Top" Background="#FF2B2B2B"
+                      HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                      Focusable="False" Padding="8,5">
+            <DockPanel LastChildFill="False"
+                       MinWidth="{Binding ViewportWidth, ElementName=ToolbarScroll}">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                     <!-- NoMirror: same reasoning as MainWindow's nav cluster. -->
                     <StackPanel Orientation="Horizontal" Style="{StaticResource NoMirror}">
@@ -72,6 +75,22 @@
                              AutomationProperties.Name="{local:Loc A11yPageRange}"
                              Style="{StaticResource NoMirror}"
                              TextChanged="RangeBox_Changed"/>
+                    <TextBlock Text="{local:Loc PrintOrientationLabel}" Foreground="{StaticResource BarFg}"
+                               VerticalAlignment="Center" Margin="12,0,4,0" FontSize="13"/>
+                    <ComboBox x:Name="OrientationBox" MinWidth="90" FontSize="13"
+                              VerticalContentAlignment="Center" SelectionChanged="Orientation_Changed"
+                              AutomationProperties.Name="{local:Loc PrintOrientationLabel}">
+                        <ComboBoxItem Content="{local:Loc PrintPortrait}"/>
+                        <ComboBoxItem Content="{local:Loc PrintLandscape}"/>
+                    </ComboBox>
+                    <TextBlock Text="{local:Loc PagesPerSheetLabel}" Foreground="{StaticResource BarFg}"
+                               VerticalAlignment="Center" Margin="12,0,4,0" FontSize="13"/>
+                    <ComboBox x:Name="PagesPerSheetBox" SelectedIndex="0" MinWidth="50" FontSize="13"
+                              VerticalContentAlignment="Center" SelectionChanged="PagesPerSheet_Changed"
+                              AutomationProperties.Name="{local:Loc PagesPerSheetLabel}">
+                        <ComboBoxItem Content="1"/>
+                        <ComboBoxItem Content="2"/>
+                    </ComboBox>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <TextBlock Text="{local:Loc PrinterLabel}" Foreground="{StaticResource BarFg}" VerticalAlignment="Center" Margin="4,0" FontSize="13"/>
@@ -94,27 +113,7 @@
                     <Button x:Name="CancelBtn" Style="{StaticResource BarButton}" Content="{local:Loc CancelBtn}" Click="Cancel_Click"/>
                 </StackPanel>
             </DockPanel>
-        </Border>
-        <Border DockPanel.Dock="Top" Background="#FF2B2B2B">
-            <StackPanel Orientation="Horizontal" Margin="8,0,8,5">
-                <TextBlock Text="{local:Loc PrintOrientationLabel}" Foreground="{StaticResource BarFg}"
-                           VerticalAlignment="Center" Margin="4,0" FontSize="13"/>
-                <ComboBox x:Name="OrientationBox" MinWidth="90" FontSize="13"
-                          VerticalContentAlignment="Center" SelectionChanged="Orientation_Changed"
-                          AutomationProperties.Name="{local:Loc PrintOrientationLabel}">
-                    <ComboBoxItem Content="{local:Loc PrintPortrait}"/>
-                    <ComboBoxItem Content="{local:Loc PrintLandscape}"/>
-                </ComboBox>
-                <TextBlock Text="{local:Loc PagesPerSheetLabel}" Foreground="{StaticResource BarFg}"
-                           VerticalAlignment="Center" Margin="12,0,4,0" FontSize="13"/>
-                <ComboBox x:Name="PagesPerSheetBox" SelectedIndex="0" MinWidth="50" FontSize="13"
-                          VerticalContentAlignment="Center" SelectionChanged="PagesPerSheet_Changed"
-                          AutomationProperties.Name="{local:Loc PagesPerSheetLabel}">
-                    <ComboBoxItem Content="1"/>
-                    <ComboBoxItem Content="2"/>
-                </ComboBox>
-            </StackPanel>
-        </Border>
+        </ScrollViewer>
 
         <!-- NoMirror: the printed page preview must never mirror. -->
         <Grid Margin="20" Style="{StaticResource NoMirror}">

@@ -53,6 +53,8 @@ About links open your default browser when selected.
 
 ## What's new
 
+- **1.0.21** (2026-12-08) - Orientation and Pages per sheet now sit between
+  Pages and Printer on the same print preview toolbar row.
 - **1.0.20** (2026-11-27) - Print in portrait or landscape with one or two PDF
   pages per sheet. The preview shows the selected layout before you print.
 - **1.0.19** (2026-11-02) - Pages now re-render at the new scale when a window moves between monitors with different scaling. 1.0.16 added this re-render, but it never ran because the app did not declare per-monitor DPI awareness, so Windows stretched the window instead. This has not yet been tested on physically mixed monitors. Pressing Enter in the page box with anything other than a page number restores the current page. A print preview that fails to open no longer keeps the app running after the main window closes.
