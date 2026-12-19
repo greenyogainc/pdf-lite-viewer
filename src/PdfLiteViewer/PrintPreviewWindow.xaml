@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:PdfLiteViewer"
         Title="{local:Loc AppTitle}"
-        Width="1280" Height="880" MinWidth="1120"
+        Width="1280" Height="880"
         Background="#FF404040"
         WindowStartupLocation="CenterOwner"
         KeyDown="Window_KeyDown">

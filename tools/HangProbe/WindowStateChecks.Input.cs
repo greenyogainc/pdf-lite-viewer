@@ -84,7 +84,7 @@ internal static partial class WindowStateChecks
         {
             await OpenAndRenderAsync(window, docs.Plain4);
 
-            T? Modal<T>(string label, Action open) where T : Window
+            void Modal<T>(string label, Action open, Action<T>? check = null) where T : Window
             {
                 T? seen = null;
                 bool owned = false;
@@ -92,18 +92,35 @@ internal static partial class WindowStateChecks
                 {
                     seen = Application.Current.Windows.OfType<T>().FirstOrDefault(w => w.IsVisible);
                     owned = seen?.Owner == window;
-                    seen?.Close();
+                    if (seen is not null)
+                    {
+                        try { check?.Invoke(seen); }
+                        finally { seen.Close(); }
+                    }
                 });
                 open();
                 if (seen is null) wrong.Add($"{label}: no {typeof(T).Name} appeared");
                 else if (!owned) wrong.Add($"{label}: the {typeof(T).Name} was not owned by the main window");
-                return seen;
             }
 
             Modal<AboutWindow>("F1", () => { if (!KeyOn(window, Key.F1)) wrong.Add("F1 was not handled"); });
             Modal<AboutWindow>("the About button", () => Click(ButtonNamed(window, Strings.Get("About"))));
             Modal<PrintPreviewWindow>("Ctrl+P", () => { if (!KeyWithCtrl(window, Key.P)) wrong.Add("Ctrl+P was not handled"); });
             Modal<PrintPreviewWindow>("the Print button", () => Click(ButtonNamed(window, Strings.Get("Print"))));
+
+            window.ToggleFullscreen();
+            Modal<PrintPreviewWindow>("Ctrl+P in fullscreen", () =>
+            {
+                if (!KeyWithCtrl(window, Key.P)) wrong.Add("Ctrl+P in fullscreen was not handled");
+            }, preview =>
+            {
+                if (preview.WindowState != WindowState.Maximized)
+                    wrong.Add("fullscreen print preview did not open maximized");
+                if (!preview.ToolbarScroll.IsVisible || !preview.RangeMode.IsVisible)
+                    wrong.Add("the print toolbar or page range selector was hidden");
+            });
+            if (window.WindowStyle != WindowStyle.None || window.WindowState != WindowState.Maximized)
+                wrong.Add("closing print preview exited fullscreen");
 
             if (Application.Current.Windows.OfType<AboutWindow>().Any(w => w.IsVisible) || Application.Current.Windows.OfType<PrintPreviewWindow>().Any(w => w.IsVisible))
                 wrong.Add("a modal window outlived its call");
@@ -112,7 +129,7 @@ internal static partial class WindowStateChecks
         {
             CloseQuietly(window);
         }
-        return CheckKit.Tally(name, 4, wrong);
+        return CheckKit.Tally(name, 6, wrong);
     }
 
     /// <summary>

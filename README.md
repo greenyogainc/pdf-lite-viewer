@@ -53,6 +53,8 @@ About links open your default browser when selected.
 
 ## What's new
 
+- **1.0.22** (2026-12-19) - The print preview opens maximized from fullscreen,
+  keeping the toolbar and page range selector accessible on smaller displays.
 - **1.0.21** (2026-12-08) - Orientation and Pages per sheet now sit between
   Pages and Printer on the same print preview toolbar row.
 - **1.0.20** (2026-11-27) - Print in portrait or landscape with one or two PDF

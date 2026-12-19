@@ -969,6 +969,9 @@ public partial class MainWindow : Window
             try
             {
                 preview.Owner = this;
+                // Fit the preview to the monitor's work area when printing from fullscreen.
+                if (_fullscreen)
+                    preview.WindowState = WindowState.Maximized;
                 preview.ShowDialog();
             }
             finally
